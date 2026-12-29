@@ -85,7 +85,8 @@
       try {
         // 1. Ouvre la fenêtre de sélection Bluetooth du téléphone
         const device = await navigator.bluetooth.requestDevice({
-          filters: [{ services: [SERVICE_UUID] }]
+          acceptAllDevices: true,
+          optionalServices: [SERVICE_UUID]
         });
 
 
