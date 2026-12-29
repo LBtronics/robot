@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Robot BLE Control</title>
+  <style>
+    body {
+      font-family: 'Segoe UI', Arial, sans-serif;
+      background-color: #121212;
+      color: #ffffff;
+      text-align: center;
+      padding: 20px;
+      margin: 0;
+    }
+
+    .btn-connect {
+      background-color: #00d8ff;
+      color: #121212;
+      border: none;
+      padding: 15px 30px;
+      font-size: 16px;
+      font-weight: bold;
+      border-radius: 30px;
+      cursor: pointer;
+      margin-bottom: 20px;
+    }
+
+    .btn-connect.connected {
+      background-color: #00ff88;
+    }
+
+    .card {
+      background-color: #1e1e1e;
+      border-radius: 16px;
+      padding: 20px;
+      margin: 15px auto;
+      max-width: 360px;
+      box-shadow: 0 4px 15px rgba(0, 0, 0, 0.4);
+    }
+
+    .value {
+      font-size: 42px;
+      font-weight: bold;
+      color: #00d8ff;
+      margin: 10px 0;
+    }
+
+    input[type=range] {
+      width: 100%;
+      height: 30px;
+      accent-color: #00d8ff;
+    }
+  </style>
+</head>
+
+<body>
+
+  <!-- Bouton obligatoire pour déclencher la fenêtre Bluetooth du téléphone -->
+  <button id="connectBtn" class="btn-connect" onclick="connectBLE()">Connecter le Robot</button>
+
+  <!-- Carte 1 : Contrôle du Servo -->
+  <div class="card">
+    <h2>Servomoteur MG90S</h2>
+    <div class="value"><span id="angleText">90</span>&deg;</div>
+    <input type="range" min="0" max="180" value="90" oninput="sendAngle(this.value)">
+  </div>
+
+  <!-- Carte 2 : Affichage Capteur -->
+  <div class="card">
+    <h2>Capteur</h2>
+    <div class="value"><span id="sensorText">--</span></div>
+  </div>
+
+  <script>
+    const SERVICE_UUID = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
+    const RX_UUID = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";
+    const TX_UUID = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
+
+    let rxCharacteristic = null;
+    let lastSendTime = 0;
+
+    async function connectBLE() {
+      try {
+        // 1. Ouvre la fenêtre de sélection Bluetooth du téléphone
+        const device = await navigator.bluetooth.requestDevice({
+          filters: [{ services: [SERVICE_UUID] }]
+        });
+
+
+        const server = await device.gatt.connect();
+        const service = await server.getPrimaryService(SERVICE_UUID);
+
+        // 2. Récupère le canal d'envoi (Servo)
+        rxCharacteristic = await service.getCharacteristic(RX_UUID);
+
+        // 3. Récupère et écoute le canal de réception (Capteurs)
+        const txCharacteristic = await service.getCharacteristic(TX_UUID);
+        await txCharacteristic.startNotifications();
+        txCharacteristic.addEventListener("characteristicvaluechanged", handleSensorData);
+
+        // Mise à jour visuelle du bouton
+        const btn = document.getElementById("connectBtn");
+        btn.innerHTML = "Connecte !";
+        btn.classList.add("connected");
+
+      } catch (error) {
+        console.log("Erreur Bluetooth : " + error);
+      }
+    }
+
+    // Envoi de l'angle vers l'ESP32 (limité à 1 envoi / 30 ms pour zéro latence)
+    function sendAngle(val) {
+      document.getElementById("angleText").innerHTML = val;
+      const now = Date.now();
+      if (rxCharacteristic && (now - lastSendTime > 30)) {
+        lastSendTime = now;
+        const encoder = new TextEncoder();
+        rxCharacteristic.writeValueWithoutResponse(encoder.encode("S:" + val));
+      }
+    }
+
+    // Réception des capteurs venant de l'ESP32
+    function handleSensorData(event) {
+      const decoder = new TextDecoder();
+      const msg = decoder.decode(event.target.value);
+      if (msg.startsWith("C:")) {
+        document.getElementById("sensorText").innerHTML = msg.substring(2);
+      }
+    }
+  </script>
+</body>
+
+</html>
